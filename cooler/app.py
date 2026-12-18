@@ -25,15 +25,29 @@ def _setup_logging() -> None:
 
 
 def _make_renderer(style: str, rain: bool):
-    """Returns (hub, frame_fn). frame_fn(hub) -> PIL image."""
+    """Returns (hub, frame_fn, scene). frame_fn(hub) -> PIL image; scene is None for v1."""
     from .hub import Hub
     hub = Hub()
     if style == "v1":
         from .render import render
-        return hub, lambda h: render(h.stats, h.usage)
+        return hub, (lambda h: render(h.stats, h.usage)), None
     from .render2 import Scene
     scene = Scene(rain=rain)
-    return hub, scene.render
+    return hub, scene.render, scene
+
+
+def idle_seconds() -> float:
+    """Seconds since the last keyboard/mouse input (Windows)."""
+    import ctypes
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+    info = LASTINPUTINFO()
+    info.cbSize = ctypes.sizeof(info)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return max(0.0, (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0)
 
 
 def preview(path: str, style: str, demo: bool, rain: bool) -> None:
@@ -70,20 +84,38 @@ def _single_instance():
     return f
 
 
-def run(style: str, fps: float, rain: bool) -> None:
+def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: float, idle_fps: float,
+        sleep_after: float) -> None:
     lock = _single_instance()
     if lock is None:
         print("another copy is already running - exiting")
         return
     _setup_logging()
-    hub, frame = _make_renderer(style, rain)
+    try:
+        import psutil
+        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)   # never compete with real work
+    except Exception:
+        pass
+    hub, frame, scene = _make_renderer(style, rain)
     hub.start()
+    if usage_every > 0:
+        from .claude_probe import UsagePoller
+        UsagePoller(usage_every).start()
     screen, retry_at = Screen(), 0.0
     last_hash, last_sent = None, 0.0
-    period = 1.0 / fps
-    log.info("cooler screen app started (style %s, %.0f fps, rain %s)", style, fps, rain)
+    period, calm_checked = 1.0 / fps, 0.0
+    log.info("cooler screen app started (style %s, %.0f fps, rain %s, idle after %.0f s)", style, fps, rain, idle_after)
     while True:
         t0 = time.monotonic()
+        if idle_after > 0 and t0 - calm_checked > 5:          # idle levels: active -> calm -> sleep
+            calm_checked = t0
+            idle = idle_seconds()
+            sleeping = sleep_after > 0 and idle > sleep_after
+            calm = idle > idle_after
+            period = 1.0 / (1.0 if sleeping else idle_fps if calm else fps)
+            if scene is not None and (scene.calm, scene.paused) != (calm, sleeping):
+                scene.calm, scene.paused = calm, sleeping
+                log.info("mode: %s", "sleep (rain paused)" if sleeping else "calm" if calm else "active")
         try:
             if not screen.connected:
                 if time.monotonic() < retry_at:
@@ -115,7 +147,12 @@ def run(style: str, fps: float, rain: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--style", choices=("v1", "v2"), default="v2")
-    ap.add_argument("--fps", type=float, default=10.0, help="target frames per second (screen max is about 12)")
+    ap.add_argument("--fps", type=float, default=8.0, help="frames per second while you are at the PC (screen max is about 12)")
+    ap.add_argument("--idle-after", type=float, default=120.0, help="seconds without input before idle mode (0 = never)")
+    ap.add_argument("--sleep-after", type=float, default=600.0, help="seconds without input before the rain pauses (0 = never)")
+    ap.add_argument("--idle-fps", type=float, default=3.0, help="frames per second in idle mode")
+    ap.add_argument("--usage-every", type=float, default=300.0,
+                    help="seconds between Claude usage checks via the CLI (0 = off, e.g. if you use the status-line feed)")
     ap.add_argument("--no-rain", action="store_true", help="v2 without the matrix-rain background")
     ap.add_argument("--preview", help="render one frame to this PNG instead of driving the screen")
     ap.add_argument("--demo", action="store_true", help="with --preview: use sample numbers")
@@ -124,6 +161,6 @@ def main() -> None:
         if a.preview:
             preview(a.preview, a.style, a.demo, not a.no_rain)
         else:
-            run(a.style, a.fps, not a.no_rain)
+            run(a.style, a.fps, not a.no_rain, a.usage_every, a.idle_after, a.idle_fps, a.sleep_after)
     except KeyboardInterrupt:
         pass

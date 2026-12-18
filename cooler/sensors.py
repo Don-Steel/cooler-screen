@@ -7,6 +7,11 @@ from dataclasses import dataclass
 
 import psutil
 
+try:                              # in-process GPU reads (no process spawn); falls back to nvidia-smi
+    import pynvml
+except ImportError:
+    pynvml = None
+
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
@@ -30,11 +35,33 @@ class Sensors:
         psutil.cpu_percent(percpu=True)  # prime the counters
         self._gpu: tuple[float, ...] | None = None
         self._gpu_at = 0.0
+        self._nvml = None
+        if pynvml is not None:
+            try:
+                pynvml.nvmlInit()
+                self._nvml = pynvml.nvmlDeviceGetHandleByIndex(0)
+            except Exception:
+                self._nvml = None
+
+    def _read_gpu_nvml(self) -> tuple[float, ...] | None:
+        try:
+            h = self._nvml
+            util = pynvml.nvmlDeviceGetUtilizationRates(h).gpu
+            temp = pynvml.nvmlDeviceGetTemperature(h, pynvml.NVML_TEMPERATURE_GPU)
+            watts = pynvml.nvmlDeviceGetPowerUsage(h) / 1000
+            mem = pynvml.nvmlDeviceGetMemoryInfo(h)
+            return (float(util), float(temp), watts, mem.used / 2**20, mem.total / 2**20)
+        except Exception:
+            return None
 
     def _read_gpu(self) -> tuple[float, ...] | None:
         if time.monotonic() - self._gpu_at < 2.0:
             return self._gpu
         self._gpu_at = time.monotonic()
+        if self._nvml is not None:
+            self._gpu = self._read_gpu_nvml()
+            if self._gpu is not None:
+                return self._gpu
         try:
             out = subprocess.run(
                 ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total",
