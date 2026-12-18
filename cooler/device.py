@@ -21,6 +21,7 @@ VID, PID = 0x0416, 0x5302
 MAGIC = bytes([0xDA, 0xDB, 0xDC, 0xDD])
 CHUNK = 512
 WIDTH, HEIGHT = 320, 240
+TESTED_PM = {51}          # model codes verified on real hardware (Frozen Warframe 320x240)
 
 
 class ScreenError(Exception):
@@ -38,6 +39,7 @@ class Screen:
     def __init__(self) -> None:
         self._h: hid.device | None = None
         self.pm = self.sub = None
+        self.untested = False
 
     # -- connection -------------------------------------------------------
     def connect(self) -> None:
@@ -59,6 +61,7 @@ class Screen:
             h.close()
             raise ScreenError(f"unexpected handshake reply: {resp[:8].hex()!r}")
         self.sub, self.pm = resp[4], resp[5]
+        self.untested = self.pm not in TESTED_PM   # other 0416:5302 coolers may use a different size/orientation
         self._h = h
 
     def close(self) -> None:

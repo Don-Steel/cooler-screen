@@ -1,0 +1,5 @@
+hidapi>=0.14
+numpy>=1.26
+pillow>=10.0
+psutil>=5.9
+nvidia-ml-py>=12.0   # optional: NVIDIA GPU stats (falls back to nvidia-smi)

@@ -125,6 +125,9 @@ def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: floa
                     screen.connect()
                     last_hash = None
                     log.info("connected: model code %s sub %s", screen.pm, screen.sub)
+                    if screen.untested:
+                        log.warning("model code %s is untested: this app assumes a 320x240 panel; "
+                                    "the picture may be the wrong size or orientation", screen.pm)
                 except ScreenError as e:
                     log.warning("cannot connect: %s (retrying in 5 s)", e)
                     retry_at = time.monotonic() + 5
