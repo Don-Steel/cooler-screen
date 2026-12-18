@@ -8,6 +8,8 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from . import attention
+from .crt import CrtAlert, PALETTES
 from .rain import Rain
 from .render import countdown, level_colour, reset_text   # shared helpers from v1
 
@@ -72,8 +74,11 @@ def _shadow_text(d: ImageDraw.ImageDraw, xy, text, f, fill, anchor="la") -> None
 class Scene:
     GRAPH_KEYS = ("cpu", "gpu", "vram", "ram")
 
-    def __init__(self, rain: bool = True) -> None:
+    def __init__(self, rain: bool = True, alert: str | None = None) -> None:
         self.rain = Rain(W, H) if rain else None
+        self.alert = CrtAlert(alert) if alert else None   # None = v2 behaviour (no alert effect)
+        self.att = attention.NONE
+        self._att_at = 0.0
         self.disp = {"session": 0.0, "week": 0.0}      # eased display values, 0..100
         self.last = time.monotonic()
         self.calm = False                              # idle mode: slower rain (set by the app)
@@ -108,10 +113,21 @@ class Scene:
         for _ in range(frames):
             self._advance(hub, 0.1)
 
+    @property
+    def alerting(self) -> bool:
+        return self.alert is not None and self.alert.active
+
+    def fps_hint(self) -> float | None:
+        """Frame rate the alert wants right now (None = no preference)."""
+        if not self.alerting:
+            return None
+        return 11.0 if self.alert.bursting else 4.0
+
     def _advance(self, hub, dt: float) -> None:
-        if self.rain and not self.paused:
+        paused, calm = self.paused and not self.alerting, self.calm and not self.alerting
+        if self.rain and not paused:
             scale = 0.6 + hub.stats.cpu_pct / 100 * 1.6
-            self.rain.step(dt, scale * (0.45 if self.calm else 1.0))
+            self.rain.step(dt, scale * (0.45 if calm else 1.0))
         k = 1 - math.exp(-dt * 4.0)
         u = hub.usage
         for key, target in (("session", u.session.left_pct), ("week", u.week.left_pct)):
@@ -124,6 +140,10 @@ class Scene:
         self._advance(hub, min(0.5, mono - self.last))
         self.last = mono
         u, st = hub.usage, hub.stats
+        if self.alert is not None:
+            if mono - self._att_at > 0.5:
+                self.att, self._att_at = attention.read(), mono
+            self.alert.update(self.att.level, self.att.since, mono)
 
         base = (self.rain.draw() if self.rain else Image.new("RGB", (W, H), (4, 7, 6))).convert("RGBA")
         base.alpha_composite(self._cards)
@@ -139,14 +159,19 @@ class Scene:
             base.alpha_composite(ring, (cx - ring.width // 2, 90 - ring.height // 2))
 
         dt = datetime.fromtimestamp(now)
-        blink = int(now) % 2 == 0 or self.paused
-        if u.age_s is None:
+        blink = int(now) % 2 == 0 or (self.paused and not self.alerting)
+        if self.alerting and self.att.level == "waiting":
+            status = {"permission_prompt": "NEEDS YOUR OK", "question": "QUESTION FOR YOU"}.get(self.att.kind, "WAITING FOR YOU")
+            scol = tuple(int(c) for c in self.alert.colour) if int(mono * 2.5) % 2 == 0 else WHITE
+        elif self.alerting and self.att.level == "finished":
+            status, scol = "FINISHED", tuple(int(c) for c in self.alert.colour)
+        elif u.age_s is None:
             status, scol = "no data yet", AMBER
         else:
             mins = int(u.age_s // 60)
             status = "live" if mins < 2 else f"updated {mins}m ago" if mins < 90 else f"updated {mins // 60}h ago"
             scol = GREEN if mins < 2 else DIM
-        base.alpha_composite(self._layer("header", (f"{dt:%H%M %a %d %b}", blink, status),
+        base.alpha_composite(self._layer("header", (f"{dt:%H%M %a %d %b}", blink, status, scol),
                                          lambda d: self._draw_header(d, dt, blink, status, scol)))
 
         rkey = tuple((round(self.disp[k]), w.left_pct, w.reset_passed,
@@ -156,7 +181,8 @@ class Scene:
 
         tiles = self._tile_values(st)
         base.alpha_composite(self._layer("tiles", tuple(tiles), lambda d: self._draw_tiles(d, tiles)))
-        return base.convert("RGB")
+        out = base.convert("RGB")
+        return self.alert.apply(out, mono) if self.alert is not None else out
 
     @staticmethod
     def _draw_graphs(gd: ImageDraw.ImageDraw, hub) -> None:
@@ -199,14 +225,15 @@ class Scene:
     def _tile_values(st) -> list[tuple]:
         hot = lambda v, lo, hi: RED if v >= hi else AMBER if v >= lo else WHITE
         vr = st.vram_pct
+        free_pct = 100 - vr if vr is not None else 100
         return [
             ("CPU", f"{st.cpu_pct:.0f}%", f"peak {st.cpu_hot_core:.0f}%", hot(st.cpu_pct, 70, 90), "cpu"),
             ("GPU", "--" if st.gpu_pct is None else f"{st.gpu_pct:.0f}%",
              "" if st.gpu_pct is None else f"{st.gpu_temp:.0f}\u00b0C {st.gpu_watts:.0f}W",
              WHITE if st.gpu_temp is None else hot(st.gpu_temp, 70, 83), "gpu"),
-            ("VRAM", "--" if vr is None else f"{vr:.0f}%",
-             "" if vr is None else f"{st.vram_used_gb:.1f}/{st.vram_total_gb:.0f}G",
-             WHITE if vr is None else hot(vr, 75, 92), "vram"),
+            ("VRAM FREE", "--" if vr is None else f"{st.vram_total_gb - st.vram_used_gb:.1f}G",
+             "" if vr is None else f"of {st.vram_total_gb:.0f}G",
+             WHITE if vr is None else RED if free_pct < 8 else AMBER if free_pct < 25 else WHITE, "vram"),
             ("RAM", f"{st.ram_pct:.0f}%", f"{st.ram_used_gb:.0f}/{st.ram_total_gb:.0f}G", hot(st.ram_pct, 80, 92), "ram"),
         ]
 

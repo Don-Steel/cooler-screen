@@ -1,12 +1,13 @@
 # cooler-screen
 
 A small, open-source replacement for Thermalright's TRCC software for the LCD on AIO CPU coolers.
-It draws a live dashboard on the cooler's 320x240 screen: **CPU, GPU, VRAM and RAM**, plus your
-**Claude usage (5-hour session and weekly allowance, with reset countdowns)**.
+It draws a live dashboard on the cooler's 320x240 screen: **CPU, GPU, free VRAM and RAM**, plus your
+**Claude usage (5-hour session and weekly allowance, with reset countdowns)**. When a Claude Code session is
+**waiting for you** (permission prompt, question), the whole screen flashes and crackles like an old CRT.
 
-![v2 screen](docs/screenshot-v2.png)
+![screen](docs/screenshot-v3.png)
 
-*(Rendered preview with sample numbers. v2 has a Matrix-style rain background that speeds up with CPU load,
+*(Rendered preview with sample numbers. It has a Matrix-style rain background that speeds up with CPU load,
 glowing ring gauges that ease to new values and pulse red when you are nearly out, and live graphs behind the
 CPU/GPU/VRAM/RAM tiles.)*
 
@@ -60,14 +61,39 @@ How the numbers are obtained: every 5 minutes the app runs one tiny headless req
 
 > Note: this relies on Claude Code's current output format, which is not a documented public API and may change.
 
+## Alert when Claude is waiting for you (v3)
+
+![alert burst](docs/alert-burst.jpg)
+
+*(12 frames of one burst: static, tearing, a rolling bar, then it decays back to the dashboard.)*
+
+Claude Code can run a small command when it needs you. `tools/claude_hook.py` records that state, one small file per session,
+and the screen reacts:
+
+- **Needs your OK / has a question** -> a burst of static every 5-9 seconds, faint scanlines and glitch lines in between, and the header
+  reads `NEEDS YOUR OK` / `QUESTION FOR YOU`. It stops the moment you answer, and gives up after 30 minutes.
+- **Claude finished its turn** -> one short, softer burst and `FINISHED`.
+- If you leave Claude Code unanswered for about a minute, it sends an "idle" notification, which also counts as waiting.
+- The alert wakes the screen from idle/sleep mode, and works with several sessions at once.
+
+Install the hooks (edits your *user* settings, keeps your other hooks, makes a one-time backup, safe to re-run):
+
+```powershell
+python scripts\install_claude_hooks.py            # remove again with --remove
+```
+
+Restart open Claude Code sessions afterwards: Claude Code reads hooks when a session starts. The hook only records the event name,
+whether it is a permission prompt or question, and a timestamp. It never stores your prompts or Claude's output.
+Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. Turn the effect off with `--no-alert`.
+
 ## Options
 
 ```
-run.py [--style v1|v2] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 600]
-       [--no-rain] [--usage-every 300] [--preview out.png [--demo]]
+run.py [--style v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 600]
+       [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--usage-every 300] [--preview out.png [--demo]]
 ```
 
-`--style v1` is the simpler static layout (bars instead of rings). `--preview out.png --demo` renders a frame to a PNG without touching the screen.
+`--style v3` (default) is the full dashboard; `v2` is the same without the alert effect; `v1` is the simpler static layout (bars instead of rings). `--preview out.png --demo` renders a frame to a PNG without touching the screen.
 
 ## CPU use
 
@@ -79,6 +105,7 @@ Measured on the author's PC (percent of one core; a 12-thread CPU would show abo
 | Active, no rain (`--no-rain`) | | ~3.5% |
 | Calm, 3 fps | 2 minutes without input | ~4% |
 | Sleep, rain paused | 10 minutes without input | ~2% |
+| Alert flashing | Claude waiting for you | ~13% |
 
 The app also runs at below-normal priority. Most of the cost is the 300 USB writes needed to send one full frame.
 
@@ -87,10 +114,10 @@ The app also runs at below-normal priority. Most of the cost is the 300 USB writ
 - `cooler/device.py` is the whole screen driver: a 512-byte handshake, then 320x240 frames rotated 90 degrees, encoded as RGB565, with a 20-byte header,
   sent as 512-byte HID reports.
 - `cooler/render2.py` draws the scene with Pillow; static layers and text are cached and redrawn only when they change; `cooler/rain.py` builds the rain from pre-rendered glyph bitmaps with numpy.
-- `cooler/hub.py` reads sensors on a background thread (psutil, plus NVIDIA NVML in-process); `cooler/claude_probe.py` polls Claude usage.
+- `cooler/crt.py` is the static/tearing alert effect and `cooler/attention.py` reads what the hooks recorded. `cooler/hub.py` reads sensors on a background thread (psutil, plus NVIDIA NVML in-process); `cooler/claude_probe.py` polls Claude usage.
 - Logs: `%LOCALAPPDATA%\cooler-screen\app.log`.
 
-`tools/` has small helpers: `test_pattern.py` (orientation test), `fps_test.py`, `probe_hid.py`.
+`tools/` has small helpers: `claude_hook.py` (the hook), `statusline.py`, `test_pattern.py` (orientation test), `fps_test.py`, `probe_hid.py`.
 
 ## Credits and licence
 
