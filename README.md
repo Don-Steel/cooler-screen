@@ -29,7 +29,7 @@ nothing. This project talks to the screen directly, has no kernel sensor driver,
 Requires Python 3.10+ and (for the Claude rings) the [Claude Code](https://claude.com/claude-code) CLI, installed and logged in.
 
 ```powershell
-git clone https://github.com/DonEsposito/cooler-screen
+git clone https://github.com/Don-Steel/cooler-screen
 cd cooler-screen
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
