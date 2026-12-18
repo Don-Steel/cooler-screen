@@ -65,7 +65,7 @@ How the numbers are obtained: every 5 minutes the app runs one tiny headless req
 
 ![alert burst](docs/alert-burst.jpg)
 
-*(12 frames of one burst: static, tearing, a rolling bar, then it decays back to the dashboard.)*
+*(12 frames of one burst: hard static, tearing, vertical-hold jumps, dropout lines and a colour split, then it decays back to the dashboard.)*
 
 Claude Code can run a small command when it needs you. `tools/claude_hook.py` records that state, one small file per session,
 and the screen reacts:
@@ -84,13 +84,13 @@ python scripts\install_claude_hooks.py            # remove again with --remove
 
 Restart open Claude Code sessions afterwards: Claude Code reads hooks when a session starts. The hook only records the event name,
 whether it is a permission prompt or question, and a timestamp. It never stores your prompts or Claude's output.
-Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. Turn the effect off with `--no-alert`.
+Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. How violent: `--alert-strength 1.0` (0.5 gentle, 2.0 brutal). Turn the effect off with `--no-alert`.
 
 ## Options
 
 ```
 run.py [--style v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 600]
-       [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--usage-every 300] [--preview out.png [--demo]]
+       [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--alert-strength 1.0] [--usage-every 300] [--preview out.png [--demo]]
 ```
 
 `--style v3` (default) is the full dashboard; `v2` is the same without the alert effect; `v1` is the simpler static layout (bars instead of rings). `--preview out.png --demo` renders a frame to a PNG without touching the screen.

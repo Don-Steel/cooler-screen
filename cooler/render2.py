@@ -74,9 +74,9 @@ def _shadow_text(d: ImageDraw.ImageDraw, xy, text, f, fill, anchor="la") -> None
 class Scene:
     GRAPH_KEYS = ("cpu", "gpu", "vram", "ram")
 
-    def __init__(self, rain: bool = True, alert: str | None = None) -> None:
+    def __init__(self, rain: bool = True, alert: str | None = None, alert_strength: float = 1.0) -> None:
         self.rain = Rain(W, H) if rain else None
-        self.alert = CrtAlert(alert) if alert else None   # None = v2 behaviour (no alert effect)
+        self.alert = CrtAlert(alert, alert_strength) if alert else None   # None = v2 behaviour (no alert effect)
         self.att = attention.NONE
         self._att_at = 0.0
         self.disp = {"session": 0.0, "week": 0.0}      # eased display values, 0..100
@@ -121,7 +121,7 @@ class Scene:
         """Frame rate the alert wants right now (None = no preference)."""
         if not self.alerting:
             return None
-        return 11.0 if self.alert.bursting else 4.0
+        return 12.0 if self.alert.bursting else 5.0
 
     def _advance(self, hub, dt: float) -> None:
         paused, calm = self.paused and not self.alerting, self.calm and not self.alerting

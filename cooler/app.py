@@ -24,7 +24,7 @@ def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[h, logging.StreamHandler()])
 
 
-def _make_renderer(style: str, rain: bool, alert: str | None):
+def _make_renderer(style: str, rain: bool, alert: str | None, strength: float = 1.0):
     """Returns (hub, frame_fn, scene). frame_fn(hub) -> PIL image; scene is None for v1."""
     from .hub import Hub
     hub = Hub()
@@ -32,7 +32,7 @@ def _make_renderer(style: str, rain: bool, alert: str | None):
         from .render import render
         return hub, (lambda h: render(h.stats, h.usage)), None
     from .render2 import Scene
-    scene = Scene(rain=rain, alert=alert if style == "v3" else None)
+    scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength)
     return hub, scene.render, scene
 
 
@@ -50,7 +50,8 @@ def idle_seconds() -> float:
     return max(0.0, (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0)
 
 
-def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = None, sheet: str | None = None) -> None:
+def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = None, sheet: str | None = None,
+            strength: float = 1.0) -> None:
     from .hub import DemoHub, Hub
     now = time.time()
     if demo:
@@ -64,7 +65,7 @@ def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = N
         img = render(hub.stats, hub.usage, now)
     else:
         from .render2 import Scene
-        scene = Scene(rain=rain, alert=alert if style == "v3" else None)
+        scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength)
         scene.warmup(hub, 80)
         scene.last = time.monotonic()
         if sheet and scene.alert is not None:               # contact sheet of a waiting burst, frame by frame
@@ -73,7 +74,7 @@ def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = N
             sheet = sheet.split(":")[0]
             frames = []
             for _ in range(12):
-                time.sleep(0.09)
+                time.sleep(0.14)
                 frames.append(scene.render(hub, now))
             from PIL import Image
             grid = Image.new("RGB", (4 * 320, 3 * 240))
@@ -99,7 +100,7 @@ def _single_instance():
 
 
 def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: float, idle_fps: float,
-        sleep_after: float, alert: str | None) -> None:
+        sleep_after: float, alert: str | None, strength: float = 1.0) -> None:
     lock = _single_instance()
     if lock is None:
         print("another copy is already running - exiting")
@@ -110,7 +111,7 @@ def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: floa
         psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)   # never compete with real work
     except Exception:
         pass
-    hub, frame, scene = _make_renderer(style, rain, alert)
+    hub, frame, scene = _make_renderer(style, rain, alert, strength)
     hub.start()
     if usage_every > 0:
         from .claude_probe import UsagePoller
@@ -174,6 +175,7 @@ def main() -> None:
                     help="seconds between Claude usage checks via the CLI (0 = off, e.g. if you use the status-line feed)")
     ap.add_argument("--alert-colour", choices=("fallout", "matrix", "amber"), default="fallout",
                     help="colour of the CRT static alert")
+    ap.add_argument("--alert-strength", type=float, default=1.0, help="how violent the static is (0.5 gentle .. 2.0 brutal)")
     ap.add_argument("--no-alert", action="store_true", help="v3 without the CRT alert effect")
     ap.add_argument("--alert-sheet", help="with --preview --demo: save a 12-frame contact sheet of an alert burst (PATH[:kind])")
     ap.add_argument("--no-rain", action="store_true", help="v2 without the matrix-rain background")
@@ -182,9 +184,9 @@ def main() -> None:
     a = ap.parse_args()
     try:
         if a.preview:
-            preview(a.preview, a.style, a.demo, not a.no_rain, None if a.no_alert else a.alert_colour, a.alert_sheet)
+            preview(a.preview, a.style, a.demo, not a.no_rain, None if a.no_alert else a.alert_colour, a.alert_sheet, a.alert_strength)
         else:
             run(a.style, a.fps, not a.no_rain, a.usage_every, a.idle_after, a.idle_fps, a.sleep_after,
-            None if a.no_alert else a.alert_colour)
+            None if a.no_alert else a.alert_colour, a.alert_strength)
     except KeyboardInterrupt:
         pass
