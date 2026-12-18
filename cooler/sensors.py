@@ -20,26 +20,29 @@ class Stats:
     gpu_pct: float | None = None
     gpu_temp: float | None = None
     gpu_watts: float | None = None
+    vram_pct: float | None = None
+    vram_used_gb: float | None = None
+    vram_total_gb: float | None = None
 
 
 class Sensors:
     def __init__(self) -> None:
         psutil.cpu_percent(percpu=True)  # prime the counters
-        self._gpu: tuple[float, float, float] | None = None
+        self._gpu: tuple[float, ...] | None = None
         self._gpu_at = 0.0
 
-    def _read_gpu(self) -> tuple[float, float, float] | None:
+    def _read_gpu(self) -> tuple[float, ...] | None:
         if time.monotonic() - self._gpu_at < 2.0:
             return self._gpu
         self._gpu_at = time.monotonic()
         try:
             out = subprocess.run(
-                ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
+                ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total",
                  "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, timeout=4, creationflags=_NO_WINDOW,
             ).stdout.strip().splitlines()[0]
-            u, t, w = (float(x) for x in out.split(","))
-            self._gpu = (u, t, w)
+            u, t, w, mu, mt = (float(x) for x in out.split(","))
+            self._gpu = (u, t, w, mu, mt)
         except Exception:
             self._gpu = None
         return self._gpu
@@ -54,5 +57,7 @@ class Sensors:
         )
         g = self._read_gpu()
         if g:
-            s.gpu_pct, s.gpu_temp, s.gpu_watts = g
+            s.gpu_pct, s.gpu_temp, s.gpu_watts = g[0], g[1], g[2]
+            s.vram_used_gb, s.vram_total_gb = g[3] / 1024, g[4] / 1024
+            s.vram_pct = 100 * g[3] / g[4] if g[4] else None
         return s
