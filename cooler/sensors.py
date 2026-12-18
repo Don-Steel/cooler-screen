@@ -1,0 +1,58 @@
+"""PC stats without admin rights: CPU/RAM via psutil, GPU via nvidia-smi (cached)."""
+from __future__ import annotations
+
+import subprocess
+import time
+from dataclasses import dataclass
+
+import psutil
+
+_NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+
+
+@dataclass
+class Stats:
+    cpu_pct: float = 0.0
+    cpu_hot_core: float = 0.0
+    ram_pct: float = 0.0
+    ram_used_gb: float = 0.0
+    ram_total_gb: float = 0.0
+    gpu_pct: float | None = None
+    gpu_temp: float | None = None
+    gpu_watts: float | None = None
+
+
+class Sensors:
+    def __init__(self) -> None:
+        psutil.cpu_percent(percpu=True)  # prime the counters
+        self._gpu: tuple[float, float, float] | None = None
+        self._gpu_at = 0.0
+
+    def _read_gpu(self) -> tuple[float, float, float] | None:
+        if time.monotonic() - self._gpu_at < 2.0:
+            return self._gpu
+        self._gpu_at = time.monotonic()
+        try:
+            out = subprocess.run(
+                ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=4, creationflags=_NO_WINDOW,
+            ).stdout.strip().splitlines()[0]
+            u, t, w = (float(x) for x in out.split(","))
+            self._gpu = (u, t, w)
+        except Exception:
+            self._gpu = None
+        return self._gpu
+
+    def read(self) -> Stats:
+        cores = psutil.cpu_percent(percpu=True)
+        vm = psutil.virtual_memory()
+        s = Stats(
+            cpu_pct=sum(cores) / len(cores) if cores else 0.0,
+            cpu_hot_core=max(cores) if cores else 0.0,
+            ram_pct=vm.percent, ram_used_gb=vm.used / 2**30, ram_total_gb=vm.total / 2**30,
+        )
+        g = self._read_gpu()
+        if g:
+            s.gpu_pct, s.gpu_temp, s.gpu_watts = g
+        return s
