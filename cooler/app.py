@@ -58,7 +58,23 @@ def preview(path: str, style: str, demo: bool, rain: bool) -> None:
     print("saved", path)
 
 
+def _single_instance():
+    """Hold an exclusive lock for the life of the process so only one copy drives the screen."""
+    import msvcrt
+    claude_usage.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    f = open(claude_usage.DATA_DIR / "app.lock", "w")
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        return None
+    return f
+
+
 def run(style: str, fps: float, rain: bool) -> None:
+    lock = _single_instance()
+    if lock is None:
+        print("another copy is already running - exiting")
+        return
     _setup_logging()
     hub, frame = _make_renderer(style, rain)
     hub.start()

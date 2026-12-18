@@ -12,13 +12,19 @@ try:
 except Exception:
     payload = {}
 
+d = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "cooler-screen"
+d.mkdir(parents=True, exist_ok=True)
+(d / "statusline_last_call.json").write_text(json.dumps({      # proof the status line ran, and what it carried
+    "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    "keys": sorted(payload.keys()) if isinstance(payload, dict) else None,
+    "has_rate_limits": bool(isinstance(payload, dict) and payload.get("rate_limits")),
+}), encoding="utf-8")
+
 rl = payload.get("rate_limits") if isinstance(payload, dict) else None
 five = (rl or {}).get("five_hour") or {}
 week = (rl or {}).get("seven_day") or {}
 
 if rl:
-    d = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "cooler-screen"
-    d.mkdir(parents=True, exist_ok=True)
     tmp = d / "claude_usage.json.tmp"
     tmp.write_text(json.dumps({
         "written_at": time.time(),
