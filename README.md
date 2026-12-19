@@ -89,7 +89,7 @@ Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. 
 ## Options
 
 ```
-run.py [--style v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 600]
+run.py [--style v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
        [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--alert-strength 1.0] [--usage-every 300] [--preview out.png [--demo]]
 ```
 
@@ -103,8 +103,8 @@ Measured on the author's PC (percent of one core; a 12-thread CPU would show abo
 |---|---|---|
 | Active, 8 fps, with rain | you are at the PC | ~9% |
 | Active, no rain (`--no-rain`) | | ~3.5% |
-| Calm, 3 fps | 2 minutes without input | ~4% |
-| Sleep, rain paused | 10 minutes without input | ~2% |
+| Calm, 3 fps (default while away) | 2 minutes without input | ~4% |
+| Sleep, rain paused (`--sleep-after 600`, optional) | 10 minutes without input | ~2% |
 | Alert flashing | Claude waiting for you | ~13% |
 
 The app also runs at below-normal priority. Most of the cost is the 300 USB writes needed to send one full frame.

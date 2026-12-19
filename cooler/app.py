@@ -169,7 +169,7 @@ def main() -> None:
                     help="v3 = v2 + CRT alert when Claude waits for you")
     ap.add_argument("--fps", type=float, default=8.0, help="frames per second while you are at the PC (screen max is about 12)")
     ap.add_argument("--idle-after", type=float, default=120.0, help="seconds without input before idle mode (0 = never)")
-    ap.add_argument("--sleep-after", type=float, default=600.0, help="seconds without input before the rain pauses (0 = never)")
+    ap.add_argument("--sleep-after", type=float, default=0.0, help="seconds without input before the rain pauses (0 = never, the default)")
     ap.add_argument("--idle-fps", type=float, default=3.0, help="frames per second in idle mode")
     ap.add_argument("--usage-every", type=float, default=300.0,
                     help="seconds between Claude usage checks via the CLI (0 = off, e.g. if you use the status-line feed)")
