@@ -1,20 +1,24 @@
 # cooler-screen
 
-A small, open-source replacement for Thermalright's TRCC software for the LCD on AIO CPU coolers.
-It draws a live dashboard on the cooler's 320x240 screen: **CPU, GPU, free VRAM and RAM**, plus your
-**Claude usage (5-hour session and weekly allowance, with reset countdowns)**. When a Claude Code session is
-**waiting for you** (permission prompt, question), the whole screen flashes and crackles like an old CRT.
+An open-source dashboard for the small LCD on some AIO CPU coolers. It runs on the cooler's 320x240 screen and
+shows **CPU, GPU, free VRAM and RAM**, with a Matrix-style background that speeds up with load.
 
-![screen](docs/screenshot-v3.png)
+Two editions:
 
-*(Rendered preview with sample numbers. It has a Matrix-style rain background that speeds up with CPU load,
-glowing ring gauges that ease to new values and pulse red when you are nearly out, and live graphs behind the
-CPU/GPU/VRAM/RAM tiles.)*
+| Edition | Command | Shows |
+|---|---|---|
+| **Plain** (default) | `run.py` | CPU, GPU, free VRAM, RAM, live graphs, clock |
+| **Claude** | `run.py --claude` | Plain, plus your Claude usage rings (5-hour and weekly, with reset times) and a CRT static alert when a Claude Code session is waiting for you |
 
-## Why
+![plain edition](docs/screenshot-plain.png)
 
-The stock TRCC app crashed for me (its bundled HWiNFO helper died inside NVIDIA's `nvml.dll`) and then showed
-nothing. This project talks to the screen directly, has no kernel sensor driver, and reconnects by itself if the USB link drops.
+*(Rendered preview with sample numbers.)*
+
+## Compatibility note
+
+This project is not affiliated with Thermalright or Anthropic. "Thermalright" is named only because the screen
+protocol was worked out for their coolers (model code 51, USB `0416:5302`). The Claude edition uses Claude Code
+on your own PC; it never reads your login token.
 
 ## Status and compatibility
 
@@ -44,7 +48,10 @@ powershell -ExecutionPolicy Bypass -File scripts\install-startup.ps1
 # remove again:  scripts\uninstall-startup.ps1
 ```
 
-## Claude usage
+## Claude edition
+
+Run with `--claude`. For a screen that starts at logon with Claude on, add `--claude` to the task (`CoolerScreen`) in Task Scheduler, or edit `scripts\install-startup.ps1`.
+
 
 The two rings show how much of your allowance is **left** in the current 5-hour session and in the weekly window, and when each resets.
 
@@ -61,7 +68,7 @@ How the numbers are obtained: every 5 minutes the app runs one tiny headless req
 
 > Note: this relies on Claude Code's current output format, which is not a documented public API and may change.
 
-## Alert when Claude is waiting for you (v3)
+### Alert when Claude is waiting for you
 
 ![alert burst](docs/alert-burst.jpg)
 
@@ -89,11 +96,11 @@ Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. 
 ## Options
 
 ```
-run.py [--style v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
+run.py [--claude] [--style plain|v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
        [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--alert-strength 1.0] [--usage-every 300] [--preview out.png [--demo]]
 ```
 
-`--style v3` (default) is the full dashboard; `v2` is the same without the alert effect; `v1` is the simpler static layout (bars instead of rings). `--preview out.png --demo` renders a frame to a PNG without touching the screen.
+`--claude` is the Claude edition (the old `--style v3`). `--style v2` is the Claude rings without the alert; `--style v1` is the older bars layout. The default is the plain edition. `--preview out.png --demo` renders a frame to a PNG without touching the screen.
 
 ## CPU use
 

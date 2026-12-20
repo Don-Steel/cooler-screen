@@ -32,7 +32,8 @@ def _make_renderer(style: str, rain: bool, alert: str | None, strength: float = 
         from .render import render
         return hub, (lambda h: render(h.stats, h.usage)), None
     from .render2 import Scene
-    scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength)
+    scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength,
+                  claude=style != "plain")
     return hub, scene.render, scene
 
 
@@ -65,7 +66,8 @@ def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = N
         img = render(hub.stats, hub.usage, now)
     else:
         from .render2 import Scene
-        scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength)
+        scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength,
+                      claude=style != "plain")
         scene.warmup(hub, 80)
         scene.last = time.monotonic()
         if sheet and scene.alert is not None:               # contact sheet of a waiting burst, frame by frame
@@ -165,8 +167,10 @@ def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: floa
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--style", choices=("v1", "v2", "v3"), default="v3",
-                    help="v3 = v2 + CRT alert when Claude waits for you")
+    ap.add_argument("--claude", action="store_true",
+                    help="Claude edition: usage rings, CRT alert when Claude waits for you (v3). Default is the plain edition")
+    ap.add_argument("--style", choices=("plain", "v1", "v2", "v3"), default=None,
+                    help="plain (default) | v1 | v2 | v3 (v3 = Claude edition, same as --claude)")
     ap.add_argument("--fps", type=float, default=8.0, help="frames per second while you are at the PC (screen max is about 12)")
     ap.add_argument("--idle-after", type=float, default=120.0, help="seconds without input before idle mode (0 = never)")
     ap.add_argument("--sleep-after", type=float, default=0.0, help="seconds without input before the rain pauses (0 = never, the default)")
@@ -182,11 +186,16 @@ def main() -> None:
     ap.add_argument("--preview", help="render one frame to this PNG instead of driving the screen")
     ap.add_argument("--demo", action="store_true", help="with --preview: use sample numbers")
     a = ap.parse_args()
+    style = a.style or ("v3" if a.claude else "plain")
+    if style == "v3":
+        a.claude = True                      # the Claude edition needs its usage checks and alert
+    usage_every = a.usage_every if a.claude else 0
+    alert = None if (a.no_alert or style != "v3") else a.alert_colour
     try:
         if a.preview:
-            preview(a.preview, a.style, a.demo, not a.no_rain, None if a.no_alert else a.alert_colour, a.alert_sheet, a.alert_strength)
+            preview(a.preview, style, a.demo, not a.no_rain, alert, a.alert_sheet, a.alert_strength)
         else:
-            run(a.style, a.fps, not a.no_rain, a.usage_every, a.idle_after, a.idle_fps, a.sleep_after,
-            None if a.no_alert else a.alert_colour, a.alert_strength)
+            run(style, a.fps, not a.no_rain, usage_every, a.idle_after, a.idle_fps, a.sleep_after,
+            alert, a.alert_strength)
     except KeyboardInterrupt:
         pass

@@ -74,7 +74,9 @@ def _shadow_text(d: ImageDraw.ImageDraw, xy, text, f, fill, anchor="la") -> None
 class Scene:
     GRAPH_KEYS = ("cpu", "gpu", "vram", "ram")
 
-    def __init__(self, rain: bool = True, alert: str | None = None, alert_strength: float = 1.0) -> None:
+    def __init__(self, rain: bool = True, alert: str | None = None, alert_strength: float = 1.0,
+                 claude: bool = True) -> None:
+        self.claude = claude
         self.rain = Rain(W, H) if rain else None
         self.alert = CrtAlert(alert, alert_strength) if alert else None   # None = v2 behaviour (no alert effect)
         self.att = attention.NONE
@@ -140,6 +142,8 @@ class Scene:
         self._advance(hub, min(0.5, mono - self.last))
         self.last = mono
         u, st = hub.usage, hub.stats
+        if not self.claude:
+            return self._render_plain(hub, now, mono)
         if self.alert is not None:
             if mono - self._att_at > 0.5:
                 self.att, self._att_at = attention.read(), mono
@@ -243,3 +247,60 @@ class Scene:
             d.text((x + 8, 185), label, font=font(11, True), fill=TILE_COLOURS[key])
             _shadow_text(d, (x + 8, 196), val, font(23, True), vcol)
             _shadow_text(d, (x + 8, 222), sub, font(10), (200, 208, 220))
+
+    # ---- plain edition: no Claude, just the PC -----------------------------------
+    PLAIN_TILES = [(4, 42), (162, 42), (4, 140), (162, 140)]   # 154x94 cards, 2x2
+
+    def _render_plain(self, hub, now: float, mono: float) -> Image.Image:
+        st = hub.stats
+        base = (self.rain.draw() if self.rain else Image.new("RGB", (W, H), (4, 7, 6))).convert("RGBA")
+        cards = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cards)
+        cd.rounded_rectangle([4, 2, 316, 36], radius=10, fill=CARD)            # header bar
+        for x, y in self.PLAIN_TILES:
+            cd.rounded_rectangle([x, y, x + 154, y + 94], radius=12, fill=CARD)
+        base.alpha_composite(cards)
+
+        keys = ("cpu", "gpu", "vram", "ram")
+        graphs = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(graphs)
+        for (x, y), key in zip(self.PLAIN_TILES, keys):
+            col = TILE_COLOURS[key]
+            pts = list(hub.hist[key])[-148:]
+            n = len(pts)
+            xs = [x + 3 + i * 148 / max(1, n - 1) for i in range(n)]
+            ys = [y + 92 - 26 * max(0.0, min(100.0, v)) / 100 for v in pts]
+            gd.polygon(list(zip(xs, ys)) + [(xs[-1], y + 92), (xs[0], y + 92)], fill=col + (55,))
+            gd.line(list(zip(xs, ys)), fill=col + (200,), width=1)
+        base = Image.alpha_composite(base, graphs)
+        img = base.convert("RGB")
+        d = ImageDraw.Draw(img)
+
+        dt = datetime.fromtimestamp(now)
+        blink = int(now) % 2 == 0 or (self.paused and not self.alerting)
+        _shadow_text(d, (12, 1), f"{dt:%H}", font(29, True), WHITE)
+        hx = 12 + d.textlength(f"{dt:%H}", font=font(29, True))
+        _shadow_text(d, (hx + 1, 0), ":", font(29, True), WHITE if blink else DIM)
+        _shadow_text(d, (hx + 11, 1), f"{dt:%M}", font(29, True), WHITE)
+        d.text((308, 19), f"{dt:%a %d %b}", font=font(15), fill=GREY, anchor="rm")
+
+        hot = lambda v, lo, hi: RED if v >= hi else AMBER if v >= lo else WHITE
+        vr = st.vram_pct
+        free_gb = None if vr is None else st.vram_total_gb - st.vram_used_gb
+        tiles = [
+            ("CPU", f"{st.cpu_pct:.0f}%", f"peak core {st.cpu_hot_core:.0f}%", hot(st.cpu_pct, 70, 90)),
+            ("GPU", "--" if st.gpu_pct is None else f"{st.gpu_pct:.0f}%",
+             "no reading" if st.gpu_temp is None else f"{st.gpu_temp:.0f}\u00b0C  {st.gpu_watts:.0f} W",
+             WHITE if st.gpu_temp is None else hot(st.gpu_temp, 70, 83)),
+            ("VRAM FREE", "--" if free_gb is None else f"{free_gb:.1f} GB",
+             "" if free_gb is None else f"of {st.vram_total_gb:.0f} GB",
+             WHITE if free_gb is None else RED if 100 - vr < 8 else AMBER if 100 - vr < 25 else WHITE),
+            ("RAM", f"{st.ram_pct:.0f}%", f"{st.ram_used_gb:.1f} / {st.ram_total_gb:.0f} GB",
+             hot(st.ram_pct, 80, 92)),
+        ]
+        for (x, y), key, (label, val, sub, vcol) in zip(self.PLAIN_TILES, keys, tiles):
+            d.text((x + 10, y + 7), label, font=font(12, True), fill=TILE_COLOURS[key])
+            _shadow_text(d, (x + 10, y + 26), val, font(34, True), vcol)
+            _shadow_text(d, (x + 10, y + 68), sub, font(12), (200, 208, 220))
+        return img
+
