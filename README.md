@@ -3,13 +3,14 @@
 An open-source dashboard for the small LCD on some AIO CPU coolers. It runs on the cooler's 320x240 screen and
 shows **CPU, GPU, free VRAM and RAM**, with a Matrix-style background that speeds up with load.
 
-Three editions:
+Editions:
 
 | Edition | Command | Shows |
 |---|---|---|
 | **Plain** (default) | `run.py` | CPU, GPU, free VRAM, RAM, live graphs, clock |
 | **Claude** | `run.py --claude` | Plain, plus your Claude usage rings (5-hour and weekly, with reset times) and a CRT static alert when a Claude Code session is waiting for you |
-| **AI** | `run.py --ai` | Claude edition with three columns: Claude, ChatGPT and Gemini allowance left |
+| **AI** | `run.py --ai` | Claude edition with a column each for Claude, ChatGPT and Antigravity allowance left |
+| **AI + Gemini app** | `run.py --gemini-app` | The same plus the Gemini app (needs the small browser add-on in `browser-addon/`) |
 
 ![plain edition](docs/screenshot-plain.png)
 
@@ -96,23 +97,36 @@ Colour: `--alert-colour fallout` (default, Pip-Boy green), `matrix` or `amber`. 
 
 ## AI edition
 
-`--ai` shows what is left for Claude, ChatGPT and Gemini. The big ring is the 5-hour window, with the weekly figure below it;
+`--ai` shows what is left for Claude, ChatGPT and Antigravity. The big ring is the 5-hour window, with the weekly figure below it;
 if a service only has a weekly limit, the ring shows that.
 
 - **ChatGPT**: asks the [Codex](https://github.com/openai/codex) CLI (`codex app-server`, `account/rateLimits/read`). OpenAI
   says ChatGPT and Codex [share one allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits)
   on Plus, Pro and Business from December 2026; Instant text chats do not count towards it. If `codex` is not on your PATH, set `COOLER_CODEX`.
-- **Gemini**: asks the Antigravity CLI (`agy usage --json`) for its "Gemini Models" weekly quota. Google says each product
+- **Antigravity**: asks its CLI (`agy usage --json`) for its "Gemini Models" weekly quota. Google says each product
   has [its own limits](https://support.google.com/googleone/answer/16286513), so this is not the Gemini app's allowance. If `agy` is not on your PATH or in
   `~/.gemini/bin`, set `COOLER_AGY`.
 
 You need to be signed in to each tool. These two checks send no prompt, so they use no allowance, and the app never reads a login
 token or saves an account id. If a check stops working for over an hour, that column shows how old its numbers are.
 
+### Gemini app column
+
+`--gemini-app` adds a fourth column for the Gemini app. Google has no official way for a program to read that number, so a small
+add-on reads it from Gemini's own usage page in Chrome or Edge, where you are already signed in:
+
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+2. Choose **Load unpacked** and pick the `browser-addon` folder.
+
+Every 15 minutes while the browser is open, it opens `gemini.google.com/usage` in a background tab, reads the two percentages and
+reset times, closes the tab, and passes them to this app on `127.0.0.1:8777`. It has no access to cookies or passwords and sends
+nothing anywhere else. The page must be in English. It will stop working if Google changes the page; the column then shows how old
+its number is. Click the add-on's icon to update straight away.
+
 ## Options
 
 ```
-run.py [--claude | --ai] [--style plain|v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
+run.py [--claude | --ai | --gemini-app] [--style plain|v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
        [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--alert-strength 1.0] [--usage-every 300] [--preview out.png [--demo]]
 ```
 

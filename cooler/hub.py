@@ -5,7 +5,7 @@ import threading
 import time
 from collections import deque
 
-from . import ai_usage, claude_usage
+from . import ai_usage, claude_usage, gemini_app
 from .claude_usage import Usage, Window
 from .sensors import Sensors, Stats
 
@@ -18,7 +18,7 @@ class Hub(threading.Thread):
         self._sensors = Sensors()
         self.stats = Stats()
         self.usage = Usage(Window(None, None), Window(None, None), None)
-        self.chatgpt = self.gemini = self.usage
+        self.chatgpt = self.gemini = self.antigravity = self.usage
         self.hist = {k: deque([0.0] * HISTORY, maxlen=HISTORY) for k in ("cpu", "gpu", "ram", "vram")}
         self._stop = threading.Event()
 
@@ -35,7 +35,8 @@ class Hub(threading.Thread):
                 if tick % 5 == 0:
                     self.usage = claude_usage.load()
                     self.chatgpt = claude_usage.load(path=ai_usage.CHATGPT_FILE)
-                    self.gemini = claude_usage.load(path=ai_usage.GEMINI_FILE)
+                    self.antigravity = claude_usage.load(path=ai_usage.ANTIGRAVITY_FILE)
+                    self.gemini = claude_usage.load(path=gemini_app.GEMINI_APP_FILE)
             except Exception:
                 pass
             tick += 1
@@ -54,7 +55,8 @@ class DemoHub:
                            vram_pct=38, vram_used_gb=3.1, vram_total_gb=8.0)
         self.usage = Usage(Window(52, now + 2 * 3600 + 14 * 60), Window(79, now + 4 * 86400 + 6 * 3600), 30)
         self.chatgpt = Usage(Window(34, now + 3600 + 5 * 60), Window(93, now + 6 * 86400 + 3600), 30)
-        self.gemini = Usage(Window(None, None), Window(12, now + 5 * 86400 + 9 * 3600), 30)
+        self.gemini = Usage(Window(84, now + 3 * 3600 + 20 * 60), Window(88, now + 3 * 86400 + 2 * 3600), 30)
+        self.antigravity = Usage(Window(None, None), Window(12, now + 5 * 86400 + 9 * 3600), 30)
         self.hist = {
             "cpu": deque([35 + 25 * math.sin(i / 7) + 8 * math.sin(i / 2.3) for i in range(HISTORY)], maxlen=HISTORY),
             "gpu": deque([max(0, 12 + 10 * math.sin(i / 11)) for i in range(HISTORY)], maxlen=HISTORY),

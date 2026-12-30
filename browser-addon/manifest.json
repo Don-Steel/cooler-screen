@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini usage for cooler-screen",
+  "version": "1.0.0",
+  "description": "Reads your own Gemini usage limits from gemini.google.com/usage and passes them to the cooler-screen app on this PC. Nothing goes anywhere else.",
+  "permissions": ["alarms"],
+  "host_permissions": ["https://gemini.google.com/usage*", "http://127.0.0.1:8777/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://gemini.google.com/usage*"], "js": ["read.js"], "run_at": "document_idle" }
+  ],
+  "action": { "default_title": "Update Gemini usage now" }
+}

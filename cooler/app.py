@@ -24,7 +24,7 @@ def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[h, logging.StreamHandler()])
 
 
-def _make_renderer(style: str, rain: bool, alert: str | None, strength: float = 1.0, ai: bool = False):
+def _make_renderer(style: str, rain: bool, alert: str | None, strength: float = 1.0, ai: bool = False, gemini_app: bool = False):
     """Returns (hub, frame_fn, scene). frame_fn(hub) -> PIL image; scene is None for v1."""
     from .hub import Hub
     hub = Hub()
@@ -33,7 +33,7 @@ def _make_renderer(style: str, rain: bool, alert: str | None, strength: float = 
         return hub, (lambda h: render(h.stats, h.usage)), None
     from .render2 import Scene
     scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength,
-                  claude=style != "plain", ai=ai)
+                  claude=style != "plain", ai=ai, gemini_app=gemini_app)
     return hub, scene.render, scene
 
 
@@ -52,7 +52,7 @@ def idle_seconds() -> float:
 
 
 def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = None, sheet: str | None = None,
-            strength: float = 1.0, ai: bool = False) -> None:
+            strength: float = 1.0, ai: bool = False, gemini_app: bool = False) -> None:
     from .hub import DemoHub, Hub
     now = time.time()
     if demo:
@@ -67,7 +67,7 @@ def preview(path: str, style: str, demo: bool, rain: bool, alert: str | None = N
     else:
         from .render2 import Scene
         scene = Scene(rain=rain, alert=alert if style == "v3" else None, alert_strength=strength,
-                      claude=style != "plain", ai=ai)
+                      claude=style != "plain", ai=ai, gemini_app=gemini_app)
         scene.warmup(hub, 80)
         scene.last = time.monotonic()
         if sheet and scene.alert is not None:               # contact sheet of a waiting burst, frame by frame
@@ -102,7 +102,7 @@ def _single_instance():
 
 
 def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: float, idle_fps: float,
-        sleep_after: float, alert: str | None, strength: float = 1.0, ai: bool = False) -> None:
+        sleep_after: float, alert: str | None, strength: float = 1.0, ai: bool = False, gemini_app: bool = False) -> None:
     lock = _single_instance()
     if lock is None:
         print("another copy is already running - exiting")
@@ -113,7 +113,7 @@ def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: floa
         psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)   # never compete with real work
     except Exception:
         pass
-    hub, frame, scene = _make_renderer(style, rain, alert, strength, ai)
+    hub, frame, scene = _make_renderer(style, rain, alert, strength, ai, gemini_app)
     hub.start()
     if usage_every > 0:
         from .claude_probe import UsagePoller
@@ -121,6 +121,9 @@ def run(style: str, fps: float, rain: bool, usage_every: float, idle_after: floa
         if ai:
             from .ai_usage import start_pollers
             start_pollers(usage_every)
+    if gemini_app:
+        from .gemini_app import start_listener
+        start_listener()
     screen, retry_at = Screen(), 0.0
     last_hash, last_sent = None, 0.0
     period, calm_checked = 1.0 / fps, 0.0
@@ -173,7 +176,9 @@ def main() -> None:
     ap.add_argument("--claude", action="store_true",
                     help="Claude edition: usage rings, CRT alert when Claude waits for you (v3). Default is the plain edition")
     ap.add_argument("--ai", action="store_true",
-                    help="Claude edition with three columns: Claude, ChatGPT (via Codex) and Gemini (via Antigravity)")
+                    help="Claude edition with three columns: Claude, ChatGPT (via Codex) and Antigravity")
+    ap.add_argument("--gemini-app", action="store_true",
+                    help="--ai plus a fourth column for the Gemini app (needs the add-on in browser-addon/)")
     ap.add_argument("--style", choices=("plain", "v1", "v2", "v3"), default=None,
                     help="plain (default) | v1 | v2 | v3 (v3 = Claude edition, same as --claude)")
     ap.add_argument("--fps", type=float, default=8.0, help="frames per second while you are at the PC (screen max is about 12)")
@@ -191,6 +196,7 @@ def main() -> None:
     ap.add_argument("--preview", help="render one frame to this PNG instead of driving the screen")
     ap.add_argument("--demo", action="store_true", help="with --preview: use sample numbers")
     a = ap.parse_args()
+    a.ai = a.ai or a.gemini_app
     if a.ai and a.style not in (None, "v3"):
         ap.error("--ai cannot be combined with --style " + a.style)
     style = a.style or ("v3" if a.claude or a.ai else "plain")
@@ -200,9 +206,9 @@ def main() -> None:
     alert = None if (a.no_alert or style != "v3") else a.alert_colour
     try:
         if a.preview:
-            preview(a.preview, style, a.demo, not a.no_rain, alert, a.alert_sheet, a.alert_strength, a.ai)
+            preview(a.preview, style, a.demo, not a.no_rain, alert, a.alert_sheet, a.alert_strength, a.ai, a.gemini_app)
         else:
             run(style, a.fps, not a.no_rain, usage_every, a.idle_after, a.idle_fps, a.sleep_after,
-                alert, a.alert_strength, a.ai)
+                alert, a.alert_strength, a.ai, a.gemini_app)
     except KeyboardInterrupt:
         pass

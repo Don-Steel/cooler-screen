@@ -1,4 +1,4 @@
-"""ChatGPT (Codex) and Gemini (Antigravity) usage, read through each vendor's own command-line tool.
+"""ChatGPT (Codex) and Antigravity usage, read through each vendor's own command-line tool.
 
 Neither check sends a prompt, so neither spends any allowance, and this app never reads a login token:
 - Codex:       `codex app-server`, request account/rateLimits/read   -> 5-hour + weekly windows
@@ -20,7 +20,7 @@ from .claude_usage import DATA_DIR
 log = logging.getLogger("cooler.ai")
 _NO_WINDOW = 0x08000000
 CHATGPT_FILE = DATA_DIR / "chatgpt_usage.json"
-GEMINI_FILE = DATA_DIR / "gemini_usage.json"
+ANTIGRAVITY_FILE = DATA_DIR / "antigravity_usage.json"
 
 
 def _find(env_name: str, command: str, fallback: Path | None = None) -> str | None:
@@ -133,4 +133,4 @@ def probe_agy(exe: str, timeout: int = 60) -> dict | None:
 def start_pollers(every: float) -> None:
     from .claude_probe import UsagePoller
     UsagePoller(every, "codex", find_codex, probe_codex, CHATGPT_FILE).start()
-    UsagePoller(every, "agy", find_agy, probe_agy, GEMINI_FILE).start()
+    UsagePoller(every, "agy", find_agy, probe_agy, ANTIGRAVITY_FILE).start()

@@ -15,7 +15,6 @@ from .render import countdown, level_colour, reset_text   # shared helpers from 
 
 W, H = 320, 240
 RING = 108                 # ring diameter in px
-AI_RING = 80               # smaller rings, three across (--ai)
 GLOW_PAD = 8
 WHITE, GREY, DIM = (240, 244, 248), (150, 160, 175), (90, 98, 112)
 ORANGE, GREEN, AMBER, RED = (217, 119, 87), (80, 205, 125), (242, 183, 60), (236, 84, 84)
@@ -23,8 +22,11 @@ FONT_DIR = r"C:\Windows\Fonts"
 CARD = (6, 9, 14, 150)
 TILE_COLOURS = {"cpu": (90, 200, 255), "gpu": (120, 230, 130), "vram": (255, 120, 170), "ram": (190, 140, 255)}
 TILE_X, TILE_W = (3, 82, 161, 240), 76
-AI_X = (54, 160, 266)      # column centres in the --ai layout
-AI_COLS = (("CLAUDE", ORANGE, "usage"), ("CHATGPT", (60, 205, 170), "chatgpt"), ("GEMINI", (110, 165, 255), "gemini"))
+AI_COLS = (("CLAUDE", ORANGE, "usage"), ("CHATGPT", (60, 205, 170), "chatgpt"),
+           ("GEMINI", (110, 165, 255), "gemini"), ("ANTIGRAVITY", (190, 140, 255), "antigravity"))
+# --ai layout by number of columns: centres, half card width, ring size, fonts (name, number, label, timer, last line)
+AI_LAYOUT = {3: ((54, 160, 266), 51, 80, (13, 22, 9, 17, 13)),
+             4: ((41, 120, 199, 278), 38, 68, (10, 18, 8, 15, 11))}
 STALE_S = 3600             # older than this: the check is failing, so say so
 
 
@@ -79,9 +81,11 @@ class Scene:
     GRAPH_KEYS = ("cpu", "gpu", "vram", "ram")
 
     def __init__(self, rain: bool = True, alert: str | None = None, alert_strength: float = 1.0,
-                 claude: bool = True, ai: bool = False) -> None:
+                 claude: bool = True, ai: bool = False, gemini_app: bool = False) -> None:
         self.claude = claude
-        self.ai = ai                                   # three columns: Claude, ChatGPT, Gemini
+        self.ai = ai                                   # one column per assistant; Gemini needs the browser add-on
+        self.cols = [c for c in AI_COLS if gemini_app or c[2] != "gemini"]
+        self.ai_x, self.ai_half, self.ai_ring, self.ai_fonts = AI_LAYOUT[len(self.cols)]
         self.rain = Rain(W, H) if rain else None
         self.alert = CrtAlert(alert, alert_strength) if alert else None   # None = v2 behaviour (no alert effect)
         self.att = attention.NONE
@@ -92,14 +96,14 @@ class Scene:
         self.calm = False                              # idle mode: slower rain (set by the app)
         self.paused = False                            # deep idle: rain frozen, steady colon (frames identical)
         self._layers: dict[str, tuple] = {}
-        self._cards = self._build_cards(ai)
+        self._cards = self._build_cards([(x, self.ai_half) for x in self.ai_x] if ai else None)
 
     # ---- static + cached layers -------------------------------------------------
     @staticmethod
-    def _build_cards(ai: bool = False) -> Image.Image:
+    def _build_cards(ai: list | None = None) -> Image.Image:
         cards = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         cd = ImageDraw.Draw(cards)
-        main = [[cx - 51, 40, cx + 51, 178] for cx in AI_X] if ai else [[4, 40, 158, 178], [162, 40, 316, 178]]
+        main = [[cx - half, 40, cx + half, 178] for cx, half in ai] if ai else [[4, 40, 158, 178], [162, 40, 316, 178]]
         for box in [[4, 2, 100, 36], [108, 2, 212, 36], [220, 2, 316, 36]] + main:   # clock, status, date; then rings
             cd.rounded_rectangle(box, radius=12 if box[1] == 40 else 10, fill=CARD)
         for x in TILE_X:
@@ -140,7 +144,7 @@ class Scene:
         u = hub.usage
         targets = [("session", u.session.left_pct), ("week", u.week.left_pct)]
         if self.ai:
-            targets += [(src, self._main_window(getattr(hub, src))[1].left_pct) for _, _, src in AI_COLS]
+            targets += [(src, self._main_window(getattr(hub, src))[1].left_pct) for _, _, src in self.cols]
         for key, target in targets:
             self.disp[key] += ((target or 0.0) - self.disp[key]) * k
 
@@ -166,14 +170,14 @@ class Scene:
 
         pulse_phase = math.sin(mono * 5) * 0.5 + 0.5
         if self.ai:
-            rings = [(cx, 97, src, self._main_window(getattr(hub, src))[1]) for cx, (_, _, src) in zip(AI_X, AI_COLS)]
+            rings = [(cx, 97, src, self._main_window(getattr(hub, src))[1]) for cx, (_, _, src) in zip(self.ai_x, self.cols)]
         else:
             rings = [(81, 90, "session", u.session), (239, 90, "week", u.week)]
         for cx, cy, key, win in rings:
             colour = level_colour(win.left_pct) if win.left_pct is not None else (70, 78, 92)
             low = win.left_pct is not None and win.left_pct <= 15
             ring = ring_image(int(round(self.disp[key] * 4)), colour, int(pulse_phase * 3.99) if low else 1,
-                              AI_RING if self.ai else RING)
+                              self.ai_ring if self.ai else RING)
             base.alpha_composite(ring, (cx - ring.width // 2, cy - ring.height // 2))
 
         dt = datetime.fromtimestamp(now)
@@ -196,7 +200,7 @@ class Scene:
                                          lambda d: self._draw_header(d, dt, blink, status, scol, title)))
 
         if self.ai:
-            cols = [self._ai_column(name, col, src, getattr(hub, src), now) for name, col, src in AI_COLS]
+            cols = [self._ai_column(name, col, src, getattr(hub, src), now) for name, col, src in self.cols]
             base.alpha_composite(self._layer("rings", tuple(cols), lambda d: self._draw_ai_text(d, cols)))
         else:
             base.alpha_composite(self._ring_text_layer(u, now))
@@ -236,14 +240,16 @@ class Scene:
             sub, scol = f"week {u.week.left_pct:.0f}%", level_colour(u.week.left_pct)
         return name, col, label, big, timer, sub, scol
 
-    @staticmethod
-    def _draw_ai_text(d: ImageDraw.ImageDraw, cols) -> None:
-        for cx, (name, col, label, big, timer, sub, scol) in zip(AI_X, cols):
-            d.text((cx, 49), name, font=font(13, True), fill=col, anchor="mm")
-            _shadow_text(d, (cx, 93), big if big == "--" else big + "%", font(22, True), WHITE, anchor="mm")
-            d.text((cx, 111), label, font=font(9, True), fill=GREY, anchor="mm")
-            _shadow_text(d, (cx, 148), timer, font(17, True), WHITE, anchor="mm")
-            d.text((cx, 167), sub, font=font(13, True), fill=scol, anchor="mm")
+    def _draw_ai_text(self, d: ImageDraw.ImageDraw, cols) -> None:
+        f_name, f_big, f_label, f_timer, f_sub = self.ai_fonts
+        for cx, (name, col, label, big, timer, sub, scol) in zip(self.ai_x, cols):
+            d.text((cx, 49), name, font=font(f_name, True), fill=col, anchor="mm")
+            _shadow_text(d, (cx, 93), big if big == "--" else big + "%", font(f_big, True), WHITE, anchor="mm")
+            if len(cols) == 4 and label == "5 HOURS":
+                label = "5 HRS"                        # the smaller ring has less room
+            d.text((cx, 111), label, font=font(f_label, True), fill=GREY, anchor="mm")
+            _shadow_text(d, (cx, 148), timer, font(f_timer, True), WHITE, anchor="mm")
+            d.text((cx, 167), sub, font=font(f_sub, True), fill=scol, anchor="mm")
 
     @staticmethod
     def _draw_graphs(gd: ImageDraw.ImageDraw, hub) -> None:
