@@ -70,33 +70,35 @@ def probe(claude: str, timeout: int = 120) -> dict | None:
     return None
 
 
-def write_usage(limits: dict) -> None:
+def write_usage(limits: dict, path: Path = USAGE_FILE) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = USAGE_FILE.with_suffix(".tmp")
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"written_at": time.time(), "source": "cli-probe",
                                "rate_limits": limits}), encoding="utf-8")
-    os.replace(tmp, USAGE_FILE)
+    os.replace(tmp, path)
 
 
 class UsagePoller(threading.Thread):
     """Background thread: probe now, then every `every` seconds (backs off up to 30 min after failures)."""
 
-    def __init__(self, every: float = 300.0) -> None:
+    def __init__(self, every: float = 300.0, tool: str = "claude", find=find_claude, probe=probe,
+                 path: Path = USAGE_FILE) -> None:
         super().__init__(daemon=True)
+        self.tool, self.find, self.probe, self.path = tool, find, probe, path
         self.every = every
         self._stop_ev = threading.Event()
 
     def run(self) -> None:
-        claude = find_claude()
-        if not claude:
-            log.warning("Claude CLI not found - usage probe disabled (set COOLER_CLAUDE to its path)")
+        exe = self.find()
+        if not exe:
+            log.warning("%s CLI not found - its usage check is off (set COOLER_%s to its path)", self.tool, self.tool.upper())
             return
-        log.info("usage probe using %s every %.0f s", claude, self.every)
+        log.info("usage probe using %s every %.0f s", exe, self.every)
         delay, wait = self.every, 0.0
         while not self._stop_ev.wait(wait):
-            limits = probe(claude)
+            limits = self.probe(exe)
             if limits:
-                write_usage(limits)
+                write_usage(limits, self.path)
                 delay = self.every
             else:
                 delay = min(delay * 2, 1800.0)

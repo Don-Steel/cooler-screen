@@ -15,6 +15,7 @@ from .render import countdown, level_colour, reset_text   # shared helpers from 
 
 W, H = 320, 240
 RING = 108                 # ring diameter in px
+AI_RING = 80               # smaller rings, three across (--ai)
 GLOW_PAD = 8
 WHITE, GREY, DIM = (240, 244, 248), (150, 160, 175), (90, 98, 112)
 ORANGE, GREEN, AMBER, RED = (217, 119, 87), (80, 205, 125), (242, 183, 60), (236, 84, 84)
@@ -22,6 +23,9 @@ FONT_DIR = r"C:\Windows\Fonts"
 CARD = (6, 9, 14, 150)
 TILE_COLOURS = {"cpu": (90, 200, 255), "gpu": (120, 230, 130), "vram": (255, 120, 170), "ram": (190, 140, 255)}
 TILE_X, TILE_W = (3, 82, 161, 240), 76
+AI_X = (54, 160, 266)      # column centres in the --ai layout
+AI_COLS = (("CLAUDE", ORANGE, "usage"), ("CHATGPT", (60, 205, 170), "chatgpt"), ("GEMINI", (110, 165, 255), "gemini"))
+STALE_S = 3600             # older than this: the check is failing, so say so
 
 
 @lru_cache(maxsize=None)
@@ -30,11 +34,11 @@ def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
 
 
 @lru_cache(maxsize=600)
-def ring_image(q: int, colour: tuple, pulse: int) -> Image.Image:
-    """Ring at quantised value q (0..400 = 0..100 %), with glow. RGBA, (RING+2*GLOW_PAD) square."""
+def ring_image(q: int, colour: tuple, pulse: int, dia: int = RING) -> Image.Image:
+    """Ring at quantised value q (0..400 = 0..100 %), with glow. RGBA, (dia+2*GLOW_PAD) square."""
     S = 4
-    N = RING * S
-    thick = 11 * S
+    N = dia * S
+    thick = (11 if dia == RING else 8) * S
     pad = thick // 2 + 2 * S
     bbox = [pad, pad, N - pad, N - pad]
     value = q / 400
@@ -49,9 +53,9 @@ def ring_image(q: int, colour: tuple, pulse: int) -> Image.Image:
         for ang in (start, end):                       # round caps
             x, y = c + r * math.cos(math.radians(ang)), c + r * math.sin(math.radians(ang))
             fd.ellipse([x - thick / 2, y - thick / 2, x + thick / 2, y + thick / 2], fill=colour + (255,))
-    track = track.resize((RING, RING), Image.LANCZOS)
-    fill = fill.resize((RING, RING), Image.LANCZOS)
-    size = RING + 2 * GLOW_PAD
+    track = track.resize((dia, dia), Image.LANCZOS)
+    fill = fill.resize((dia, dia), Image.LANCZOS)
+    size = dia + 2 * GLOW_PAD
     out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     glow.paste(fill, (GLOW_PAD, GLOW_PAD))
@@ -75,26 +79,28 @@ class Scene:
     GRAPH_KEYS = ("cpu", "gpu", "vram", "ram")
 
     def __init__(self, rain: bool = True, alert: str | None = None, alert_strength: float = 1.0,
-                 claude: bool = True) -> None:
+                 claude: bool = True, ai: bool = False) -> None:
         self.claude = claude
+        self.ai = ai                                   # three columns: Claude, ChatGPT, Gemini
         self.rain = Rain(W, H) if rain else None
         self.alert = CrtAlert(alert, alert_strength) if alert else None   # None = v2 behaviour (no alert effect)
         self.att = attention.NONE
         self._att_at = 0.0
         self.disp = {"session": 0.0, "week": 0.0}      # eased display values, 0..100
+        self.disp.update({src: 0.0 for _, _, src in AI_COLS})
         self.last = time.monotonic()
         self.calm = False                              # idle mode: slower rain (set by the app)
         self.paused = False                            # deep idle: rain frozen, steady colon (frames identical)
         self._layers: dict[str, tuple] = {}
-        self._cards = self._build_cards()
+        self._cards = self._build_cards(ai)
 
     # ---- static + cached layers -------------------------------------------------
     @staticmethod
-    def _build_cards() -> Image.Image:
+    def _build_cards(ai: bool = False) -> Image.Image:
         cards = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         cd = ImageDraw.Draw(cards)
-        for box in ([4, 2, 100, 36], [108, 2, 212, 36], [220, 2, 316, 36],      # clock, status, date pills
-                    [4, 40, 158, 178], [162, 40, 316, 178]):                    # session + week cards
+        main = [[cx - 51, 40, cx + 51, 178] for cx in AI_X] if ai else [[4, 40, 158, 178], [162, 40, 316, 178]]
+        for box in [[4, 2, 100, 36], [108, 2, 212, 36], [220, 2, 316, 36]] + main:   # clock, status, date; then rings
             cd.rounded_rectangle(box, radius=12 if box[1] == 40 else 10, fill=CARD)
         for x in TILE_X:
             cd.rounded_rectangle([x, 182, x + TILE_W, 237], radius=10, fill=CARD)
@@ -132,7 +138,10 @@ class Scene:
             self.rain.step(dt, scale * (0.45 if calm else 1.0))
         k = 1 - math.exp(-dt * 4.0)
         u = hub.usage
-        for key, target in (("session", u.session.left_pct), ("week", u.week.left_pct)):
+        targets = [("session", u.session.left_pct), ("week", u.week.left_pct)]
+        if self.ai:
+            targets += [(src, self._main_window(getattr(hub, src))[1].left_pct) for _, _, src in AI_COLS]
+        for key, target in targets:
             self.disp[key] += ((target or 0.0) - self.disp[key]) * k
 
     # ---- drawing ------------------------------------------------------------------
@@ -156,11 +165,16 @@ class Scene:
         base.alpha_composite(self._layer("graphs", gkey, lambda d: self._draw_graphs(d, hub)))
 
         pulse_phase = math.sin(mono * 5) * 0.5 + 0.5
-        for cx, key, win in ((81, "session", u.session), (239, "week", u.week)):
+        if self.ai:
+            rings = [(cx, 97, src, self._main_window(getattr(hub, src))[1]) for cx, (_, _, src) in zip(AI_X, AI_COLS)]
+        else:
+            rings = [(81, 90, "session", u.session), (239, 90, "week", u.week)]
+        for cx, cy, key, win in rings:
             colour = level_colour(win.left_pct) if win.left_pct is not None else (70, 78, 92)
             low = win.left_pct is not None and win.left_pct <= 15
-            ring = ring_image(int(round(self.disp[key] * 4)), colour, int(pulse_phase * 3.99) if low else 1)
-            base.alpha_composite(ring, (cx - ring.width // 2, 90 - ring.height // 2))
+            ring = ring_image(int(round(self.disp[key] * 4)), colour, int(pulse_phase * 3.99) if low else 1,
+                              AI_RING if self.ai else RING)
+            base.alpha_composite(ring, (cx - ring.width // 2, cy - ring.height // 2))
 
         dt = datetime.fromtimestamp(now)
         blink = int(now) % 2 == 0 or (self.paused and not self.alerting)
@@ -169,24 +183,67 @@ class Scene:
             scol = tuple(int(c) for c in self.alert.colour) if int(mono * 2.5) % 2 == 0 else WHITE
         elif self.alerting and self.att.level == "finished":
             status, scol = "FINISHED", tuple(int(c) for c in self.alert.colour)
+        elif self.ai:
+            status, scol = "allowance left", GREY
         elif u.age_s is None:
             status, scol = "no data yet", AMBER
         else:
             mins = int(u.age_s // 60)
             status = "live" if mins < 2 else f"updated {mins}m ago" if mins < 90 else f"updated {mins // 60}h ago"
             scol = GREEN if mins < 2 else DIM
-        base.alpha_composite(self._layer("header", (f"{dt:%H%M %a %d %b}", blink, status, scol),
-                                         lambda d: self._draw_header(d, dt, blink, status, scol)))
+        title = "CLAUDE" if self.alerting or not self.ai else "AI USAGE"
+        base.alpha_composite(self._layer("header", (f"{dt:%H%M %a %d %b}", blink, title, status, scol),
+                                         lambda d: self._draw_header(d, dt, blink, status, scol, title)))
 
-        rkey = tuple((round(self.disp[k]), w.left_pct, w.reset_passed,
-                      "ready" if w.reset_passed else countdown(w.resets_at, now), reset_text(w.resets_at, now))
-                     for k, w in (("session", u.session), ("week", u.week)))
-        base.alpha_composite(self._layer("rings", rkey, lambda d: self._draw_ring_text(d, u, now)))
+        if self.ai:
+            cols = [self._ai_column(name, col, src, getattr(hub, src), now) for name, col, src in AI_COLS]
+            base.alpha_composite(self._layer("rings", tuple(cols), lambda d: self._draw_ai_text(d, cols)))
+        else:
+            base.alpha_composite(self._ring_text_layer(u, now))
 
         tiles = self._tile_values(st)
         base.alpha_composite(self._layer("tiles", tuple(tiles), lambda d: self._draw_tiles(d, tiles)))
         out = base.convert("RGB")
         return self.alert.apply(out, mono) if self.alert is not None else out
+
+    def _ring_text_layer(self, u, now: float) -> Image.Image:
+        rkey = tuple((round(self.disp[k]), w.left_pct, w.reset_passed,
+                      "ready" if w.reset_passed else countdown(w.resets_at, now), reset_text(w.resets_at, now))
+                     for k, w in (("session", u.session), ("week", u.week)))
+        return self._layer("rings", rkey, lambda d: self._draw_ring_text(d, u, now))
+
+    # ---- --ai layout: one column per assistant --------------------------------------
+    @staticmethod
+    def _main_window(u) -> tuple:
+        """(label, window) for the big ring: the 5-hour window, or the weekly one if that is all there is."""
+        if u.session.left_pct is None and u.week.left_pct is not None:
+            return "WEEK", u.week
+        return "5 HOURS", u.session
+
+    def _ai_column(self, name: str, col: tuple, src: str, u, now: float) -> tuple:
+        label, win = self._main_window(u)
+        big = "--" if win.left_pct is None else f"{round(self.disp[src])}"
+        timer = "ready" if win.reset_passed else countdown(win.resets_at, now)
+        if u.age_s is None:
+            sub, scol = "no data yet", AMBER
+        elif u.age_s > STALE_S:
+            sub, scol = f"{int(u.age_s // 3600)}h old", AMBER
+        elif label == "WEEK":
+            sub, scol = "weekly limit", GREY
+        elif u.week.left_pct is None:
+            sub, scol = "", GREY
+        else:
+            sub, scol = f"week {u.week.left_pct:.0f}%", level_colour(u.week.left_pct)
+        return name, col, label, big, timer, sub, scol
+
+    @staticmethod
+    def _draw_ai_text(d: ImageDraw.ImageDraw, cols) -> None:
+        for cx, (name, col, label, big, timer, sub, scol) in zip(AI_X, cols):
+            d.text((cx, 49), name, font=font(13, True), fill=col, anchor="mm")
+            _shadow_text(d, (cx, 93), big if big == "--" else big + "%", font(22, True), WHITE, anchor="mm")
+            d.text((cx, 111), label, font=font(9, True), fill=GREY, anchor="mm")
+            _shadow_text(d, (cx, 148), timer, font(17, True), WHITE, anchor="mm")
+            d.text((cx, 167), sub, font=font(13, True), fill=scol, anchor="mm")
 
     @staticmethod
     def _draw_graphs(gd: ImageDraw.ImageDraw, hub) -> None:
@@ -200,13 +257,13 @@ class Scene:
             gd.line(list(zip(xs, ys)), fill=col + (210,), width=1)
 
     @staticmethod
-    def _draw_header(d: ImageDraw.ImageDraw, dt: datetime, blink: bool, status: str, scol) -> None:
+    def _draw_header(d: ImageDraw.ImageDraw, dt: datetime, blink: bool, status: str, scol, title: str = "CLAUDE") -> None:
         _shadow_text(d, (12, 1), f"{dt:%H}", font(29, True), WHITE)
         hx = 12 + d.textlength(f"{dt:%H}", font=font(29, True))
         _shadow_text(d, (hx + 1, 0), ":", font(29, True), WHITE if blink else DIM)
         _shadow_text(d, (hx + 11, 1), f"{dt:%M}", font(29, True), WHITE)
         d.text((268, 19), f"{dt:%a %d %b}", font=font(15), fill=GREY, anchor="mm")
-        d.text((160, 12), "CLAUDE", font=font(13, True), fill=ORANGE, anchor="mm")
+        d.text((160, 12), title, font=font(13, True), fill=ORANGE if title == "CLAUDE" else WHITE, anchor="mm")
         d.text((160, 26), status, font=font(10), fill=scol, anchor="mm")
 
     def _draw_ring_text(self, d: ImageDraw.ImageDraw, u, now: float) -> None:

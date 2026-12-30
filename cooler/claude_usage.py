@@ -49,10 +49,10 @@ def _window(d: dict | None, now: float) -> Window:
     return Window(max(0.0, min(100.0, 100.0 - float(used))), resets)
 
 
-def load(now: float | None = None) -> Usage:
+def load(now: float | None = None, path: Path = USAGE_FILE) -> Usage:
     now = time.time() if now is None else now
     try:
-        data = json.loads(USAGE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return Usage(Window(None, None), Window(None, None), None)
     rl = data.get("rate_limits") or {}
