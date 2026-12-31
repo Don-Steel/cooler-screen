@@ -123,10 +123,23 @@ reset times, closes the tab, and passes them to this app on `127.0.0.1:8777`. It
 nothing anywhere else. The page must be in English. It will stop working if Google changes the page; the column then shows how old
 its number is. Click the add-on's icon to update straight away.
 
+## Second screen: Cheap Yellow Display
+
+`--cyd` also shows the allowances on an ESP32-2432S028 "Cheap Yellow Display" plugged in by USB. It uses the cable, not Wi-Fi, so
+there are no addresses or passwords to set up. Flash it once with [PlatformIO](https://platformio.org/) (this replaces what is on it):
+
+```powershell
+cd cyd
+pio run -t upload --upload-port COMx
+```
+
+Then start the app with `--cyd` (finds the port by itself) or `--cyd COMx`. Add `--gemini-app` for the Gemini column. If the PC stops
+sending for 30 seconds, the display says "PC offline" and greys the numbers out. The message format is at the top of `cyd/src/main.cpp`.
+
 ## Options
 
 ```
-run.py [--claude | --ai | --gemini-app] [--style plain|v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
+run.py [--claude | --ai | --gemini-app] [--cyd [COMx]] [--style plain|v1|v2|v3] [--fps 8] [--idle-after 120] [--idle-fps 3] [--sleep-after 0]
        [--no-rain] [--alert-colour fallout|matrix|amber] [--no-alert] [--alert-strength 1.0] [--usage-every 300] [--preview out.png [--demo]]
 ```
 
